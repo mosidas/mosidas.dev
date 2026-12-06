@@ -31,7 +31,7 @@ Pages Functions では Cron Triggers を持てず、定期実行には別の Wor
 
 ## 3. 配信の確認
 
-1. `https://mosidas-dev.<subdomain>.workers.dev/` を HTTPS で開き、制作物が 6 件表示されることを確かめる。
+1. 制作物の一覧 `https://mosidas-dev.<subdomain>.workers.dev/works/` を HTTPS で開き、制作物が `src/data/projects.ts` と同じ件数だけ表示されることを確かめる。
 2. `curl -sI <URL>` を実行し、`public/_headers` で指定した 3 つのヘッダー(`Content-Security-Policy`・`X-Content-Type-Options`・`Referrer-Policy`)が応答に含まれることを確かめる。
 
 `<subdomain>` には、Cloudflare のアカウントに割り当てられた workers.dev のサブドメインが入る。

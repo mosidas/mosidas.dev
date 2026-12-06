@@ -6,6 +6,15 @@ export type Project = { name: string; date: string; short: string; description: 
 export const projects: Project[] = (
   [
     {
+      name: 'amanuensis',
+      date: '2026-11-04',
+      short: '会議を録音して文字起こしする macOS アプリ',
+      description:
+        'Web 会議を検知して録音し、録音の後に日本語の文字起こしをする macOS のメニューバーのアプリ。',
+      stack: ['Swift', 'SwiftPM', 'macOS', 'whisper.cpp'],
+      url: 'https://github.com/mosidas/amanuensis',
+    },
+    {
       name: 'launchpad-lite',
       date: '2026-09-26',
       short: 'ホットキーで動く macOS ランチャー',

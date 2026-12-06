@@ -18,10 +18,10 @@ const ymd = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo' });
 const escapeHtml = (s) =>
   s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 
-test('制作物の名前が決めた 6 件と順序まで一致する', () => {
+test('制作物の名前が決めた 7 件と順序まで一致する', () => {
   assert.deepEqual(
     projects.map((p) => p.name),
-    ['launchpad-lite', 'nullops', 'dev-skills', 'recognizer', 'lazy-finder', 'rename'],
+    ['amanuensis', 'launchpad-lite', 'nullops', 'dev-skills', 'recognizer', 'lazy-finder', 'rename'],
   );
 });
 
@@ -450,7 +450,7 @@ test('すべてのページがフォントの CSS を読み込む', async () => 
   }
 });
 
-test('dist/works/index.html が 6 件の詳細へのリンクを projects の順で持ち、日付と短い説明を表示する', async () => {
+test('dist/works/index.html が 7 件の詳細へのリンクを projects の順で持ち、日付と短い説明を表示する', async () => {
   const page = await readDist('works/index.html');
   let last = -1;
   for (const { name, date, short } of projects) {
