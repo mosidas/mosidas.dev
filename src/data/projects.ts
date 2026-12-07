@@ -24,13 +24,13 @@ export const projects: Project[] = (
       url: 'https://github.com/mosidas/launchpad-lite',
     },
     {
-      name: 'dev-skills',
+      name: 'claude-plugins',
       date: '2026-07-30',
-      short: 'AI コーディング CLI 向けのスキル集',
+      short: 'Claude Code のプラグイン集',
       description:
-        'Claude Code・Codex CLI・Antigravity CLI に、開発の手順と日本語文書の規範をスキルとサブエージェントとして提供するプラグイン。',
+        'Claude Code に、開発の進め方・日本語の文書と応答の書き方・標準への準拠の確かめ方を、スキルとサブエージェントと hooks で提供する 9 つのプラグインのマーケットプレイス。',
       stack: ['Markdown', 'Python'],
-      url: 'https://github.com/mosidas/dev-skills',
+      url: 'https://github.com/mosidas/claude-plugins',
     },
     {
       name: 'recognizer',
