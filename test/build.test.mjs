@@ -21,7 +21,7 @@ const escapeHtml = (s) =>
 test('制作物の名前が決めた 7 件と順序まで一致する', () => {
   assert.deepEqual(
     projects.map((p) => p.name),
-    ['amanuensis', 'launchpad-lite', 'nullops', 'dev-skills', 'recognizer', 'lazy-finder', 'rename'],
+    ['amanuensis', 'launchpad-lite', 'nullops', 'claude-plugins', 'recognizer', 'lazy-finder', 'rename'],
   );
 });
 
