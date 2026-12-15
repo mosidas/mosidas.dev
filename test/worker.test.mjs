@@ -234,6 +234,16 @@ test('トークンが無ければ 403 で siteverify も send も呼ばない', 
   assert.equal(log.level, 'warn');
 });
 
+test('トークンが 2048 文字を超えると 403 で siteverify も send も呼ばない', async (t) => {
+  const env = contactEnv();
+  const { res, log, verifyCalls } = await run(t, env, contactRequest({ ...FORM, 'cf-turnstile-response': 'x'.repeat(2049) }));
+  assert.equal(res.status, 403);
+  assert.equal(await res.text(), '/contact/rejected/ []');
+  assert.equal(verifyCalls.length, 0);
+  assert.equal(env.sent.length, 0);
+  assert.equal(log['app.contact.outcome'], 'turnstile_missing');
+});
+
 for (const [label, verdict] of [
   ['success: false', { success: false, hostname: 'mosidas.dev' }],
   ['別の hostname', { success: true, hostname: 'evil.example' }],
@@ -405,6 +415,16 @@ test('GET は 405 と Allow: POST を返す', async (t) => {
   assert.equal(res.headers.get('content-security-policy'), CSP);
   assert.equal(log.level, 'warn');
   assert.equal(log['app.contact.outcome'], 'method_not_allowed');
+});
+
+test('Accept が JSON の GET にも 405 のページを HTML で返し、ログの response_format は json になる', async (t) => {
+  const { res, log } = await run(t, contactEnv(), contactRequest(FORM, { method: 'GET', headers: JSON_ACCEPT }));
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get('allow'), 'POST');
+  assert.match(res.headers.get('content-type'), /^text\/html/);
+  assert.equal(await res.text(), '/405/ []');
+  assert.equal(log['app.contact.outcome'], 'method_not_allowed');
+  assert.equal(log['app.contact.response_format'], 'json');
 });
 
 test('Worker で例外が起きると 500 でエラーページを返し、例外の内容を出さずに error ログを残す', async (t) => {
@@ -612,6 +632,7 @@ for (const [label, url] of [
 
 for (const [label, respond, type, transient, attempts, status] of [
   ['500 を返し続ける', async () => new Response('x', { status: 500 }), 'deploy_hook_status', true, 3, 500],
+  ['429 を返し続ける', async () => new Response('x', { status: 429 }), 'deploy_hook_status', true, 3, 429],
   ['301 で転送する', async () => new Response(null, { status: 301, headers: { location: 'https://example.com/' } }), 'deploy_hook_status', false, 1, 301],
   ['build_uuid の無い本文を返す', async () => Response.json({ success: true, result: {} }), 'bad_response', false, 1, 200],
   ['例外を投げ続ける', async () => { throw new TypeError(`${HOOK} に届かない`); }, 'TypeError', true, 3, undefined],

@@ -186,6 +186,19 @@ test('結果ページの h1 と本文が RESULTS の文言どおりで、inline 
   }
 });
 
+test('RESULTS の文言はどの文も敬体で終わり、常体を含まない', () => {
+  for (const [name, { heading, body, missing, page, inline }] of Object.entries(MESSAGES)) {
+    for (const text of [heading, ...body, missing, page, inline]) {
+      if (text === undefined) continue;
+      assert.doesNotMatch(text, /である|してほしい/, `常体を含む: ${name} の ${text}`);
+      // missing は項目名を続けるために「: 」で終わる
+      for (const sentence of text.replace(/: $/, '').split('。').filter(Boolean)) {
+        assert.match(sentence, /(?:です|ます|ました|ません|でした|ください)$/, `敬体で終わらない: ${name} の ${sentence}`);
+      }
+    }
+  }
+});
+
 test('エラーページ 3 枚が dist にあり、noindex が付き、敬体の見出しと案内を持つ', async () => {
   const ERRORS = [
     ['404.html', 'ページが見つかりませんでした', 'お探しのページは移動または削除された可能性があります。URL に誤りがないかご確認ください。'],

@@ -23,6 +23,24 @@ jobs:
       - run: npm run lint
       # npm test は astro build を含む
       - run: npm test
+  e2e:
+    # docs/verify/scripts/drive.mjs が macOS の Chrome のパス・lsof・ps に依る
+    runs-on: macos-latest
+    # 手元では 31 秒で終わる。10 分は npm ci と runner の起動の揺れを含めた上限
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run test:e2e
+      - name: 失敗したときに証拠のログを出す
+        if: failure()
+        run: tail -n 60 docs/verify/runs/*/evidence/browser.log docs/verify/runs/*/evidence/wrangler.log
   betterleaks:
     runs-on: ubuntu-latest
     timeout-minutes: 10

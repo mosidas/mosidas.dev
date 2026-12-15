@@ -11,6 +11,7 @@
     "preview": "astro preview",
     "lint": "astro check",
     "test": "astro build && node --test test/build.test.mjs test/worker.test.mjs test/news.test.mjs test/zenn.test.mjs test/build-script.test.mjs test/terminal.test.mjs",
+    "test:e2e": "node --test test/e2e/verify.test.mjs",
     "prepare": "husky"
   },
   "dependencies": {
