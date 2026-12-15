@@ -15,7 +15,7 @@ const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 // Cloudflare が公開している、常に検証を通すテスト用のシークレット(ローカルでは hostname が example.com になる)
 const TURNSTILE_TEST_SECRET = '1x0000000000000000000000000000000AA';
 const READY_TITLE = '<title>mosida</title>';
-const USAGE = '使い方: drive.mjs <up|doctor|browser|down> <実行の ID> [操作...]';
+const USAGE = '使い方: drive.mjs <up|doctor|browser|down> <実行の ID> [操作...](一覧は drive.mjs --help)';
 const WRANGLER_LOG = 'wrangler.log';
 const BROWSER_LOG = 'browser.log';
 
@@ -336,12 +336,13 @@ const setViewport = (cdp, width, height) =>
 /** @param {string} s */
 const positiveInt = (s) => /^[1-9]\d*$/.test(s);
 
-/** @typedef {{ arity: number, outArg?: number, check?: (...args: string[]) => string | undefined, run: (cdp: Cdp, run: Run, ...args: string[]) => Promise<void> }} Action */
+/** @typedef {{ params: string[], help: string, outArg?: number, check?: (...args: string[]) => string | undefined, run: (cdp: Cdp, run: Run, ...args: string[]) => Promise<void> }} Action */
 
 /** @type {Record<string, Action>} */
 const ACTIONS = {
   open: {
-    arity: 1,
+    params: ['<パス>'],
+    help: '$BASE からのパスのページを開き、load のイベントを最大 15 秒待つ',
     run: async (cdp, run, path) => {
       const loadEvent = cdp.once('Page.loadEventFired', 15_000);
       const r = await cdp.send('Page.navigate', { url: new URL(path, run.BASE).href });
@@ -350,7 +351,8 @@ const ACTIONS = {
     },
   },
   fill: {
-    arity: 2,
+    params: ['<セレクター>', '<文字列>'],
+    help: '読み込みの完了を待ち、要素の値を文字列に置き換える',
     run: async (cdp, _run, selector, text) => {
       await loaded(cdp);
       await evaluate(cdp, `{ const el = ${element(selector)}; el.focus(); el.select(); }`);
@@ -358,7 +360,8 @@ const ACTIONS = {
     },
   },
   enter: {
-    arity: 0,
+    params: [],
+    help: '読み込みの完了を待ち、フォーカスのある要素で Enter キーを押す',
     run: async (cdp) => {
       await loaded(cdp);
       const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
@@ -367,7 +370,8 @@ const ACTIONS = {
     },
   },
   click: {
-    arity: 1,
+    params: ['<セレクター>'],
+    help: '読み込みの完了を待ち、要素を画面の中央へスクロールして中心をクリックする',
     run: async (cdp, _run, selector) => {
       await loaded(cdp);
       const { x, y } = await evaluate(
@@ -381,14 +385,16 @@ const ACTIONS = {
     },
   },
   until: {
-    arity: 1,
+    params: ['<JavaScript の式>'],
+    help: '式が真になるまで 200 ミリ秒ごとに評価する。評価の例外は偽に数え、15 秒で真にならなければ ng にする',
     run: async (cdp, _run, expression) => {
       const done = () => truthy(cdp, `!!(${expression})`);
       if (!(await waitFor(done, 15_000))) throw new Error('15 秒で真にならない');
     },
   },
   text: {
-    arity: 2,
+    params: ['<セレクター>', '<ファイル>'],
+    help: '要素の innerText をファイルに保存する',
     outArg: 1,
     run: async (cdp, run, selector, file) => {
       const text = await evaluate(cdp, `${element(selector)}.innerText`);
@@ -398,12 +404,14 @@ const ACTIONS = {
     },
   },
   viewport: {
-    arity: 2,
+    params: ['<幅>', '<高さ>'],
+    help: '画面の大きさを px で変える。幅が 768 未満ならモバイルの端末として表示する',
     check: (width, height) => (positiveInt(width) && positiveInt(height) ? undefined : `viewport の幅と高さは 1 以上の整数: ${width} ${height}`),
     run: (cdp, _run, width, height) => setViewport(cdp, Number(width), Number(height)),
   },
   shot: {
-    arity: 1,
+    params: ['<ファイル>'],
+    help: '画面のスクリーンショットを PNG で保存する',
     outArg: 0,
     run: async (cdp, run, file) => {
       const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
@@ -424,7 +432,8 @@ const parseSteps = (args, evidence) => {
   for (let i = 0; i < args.length; ) {
     const name = args[i];
     if (!Object.hasOwn(ACTIONS, name)) return { error: `未知の操作: ${name}` };
-    const { arity, outArg, check } = ACTIONS[name];
+    const { params, outArg, check } = ACTIONS[name];
+    const arity = params.length;
     const stepArgs = args.slice(i + 1, i + 1 + arity);
     if (stepArgs.length < arity) return { error: `${name} の引数が ${arity} 個に足りない` };
     const invalid = check?.(...stepArgs);
@@ -468,7 +477,14 @@ const stopChrome = async (p) => {
   return gone() || terminate(Number(pid), gone);
 };
 
-/** @type {Record<string, (p: Paths, args: string[]) => Promise<number>>} */
+const COMMAND_HELP = {
+  up: 'astro build の後に wrangler dev を起動し、GET / が 200 を返すまで最大 90 秒待つ。毎回新しい実行の ID で呼ぶ',
+  doctor: '起動したインスタンスを操作してよいかを、読み取りだけで 6 項目確かめる',
+  browser: '新しい headless Chrome(幅 1280px・高さ 800px)で操作を書いた順に実行し、ng になった操作で止まる',
+  down: '記録した PID と引数で選んだ Chrome と wrangler を止め、証拠(evidence/)だけを残す',
+};
+
+/** @type {Record<keyof typeof COMMAND_HELP, (p: Paths, args: string[]) => Promise<number>>} */
 const COMMANDS = {
   up: async (p) => {
     if (existsSync(p.env)) {
@@ -480,6 +496,7 @@ const COMMANDS = {
       console.error('使用済みの実行の ID。新しい ID で up する');
       return 1;
     }
+    // npm run build は scripts/fetch-zenn.mjs で git が追跡する src/data/zenn.json を書き換えるので使わない
     if (spawnSync('npx', ['astro', 'build'], { cwd: ROOT, stdio: 'inherit' }).status !== 0) return 1;
     const [port, inspectorPort] = await freePorts(2);
     const base = `https://localhost:${port}`;
@@ -490,6 +507,8 @@ const COMMANDS = {
     const log = join(p.evidence, WRANGLER_LOG);
     const fd = openSync(log, 'a');
     // wrangler の warn と error は stderr、info と Ready on は stdout に出るので、両方を同じログに書く
+    // --local-upstream と --local-protocol で、Worker から見た要求の URL を https://mosidas.dev にする。Worker は要求を 301 で転送しない。
+    // wrangler は Origin が BASE と同じ要求だけ、Origin を https://mosidas.dev に書き換える
     const child = spawn(
       'npx',
       [
@@ -625,7 +644,7 @@ const COMMANDS = {
 
   down: async (p) => {
     if (!(await stopChrome(p))) {
-      console.log(`ng 停止: --user-data-dir=${p.chrome} の Chrome が残る`);
+      console.log(`ng 停止: --user-data-dir=${p.chrome} の Chrome が残る。ps -ww -p "$(cat ${relative(ROOT, p.chromePid)})" で確かめてから down をやり直す`);
       return 1;
     }
     const run = readRun(p);
@@ -637,12 +656,12 @@ const COMMANDS = {
     const state = groupState(run, p);
     const problem = groupProblems(run, p)[state];
     if (state === 'foreign') {
-      console.log(`ng プロセス: ${problem}。何も止めない`);
+      console.log(`ng プロセス: ${problem}。何も止めない。ps -ww -g ${run.PID} -o pid,command で中身を確かめる。このリポジトリの workerd だけなら kill -TERM -- -${run.PID} で止めてから down をやり直す`);
       return 1;
     }
     if (problem) console.log(problem);
     if (state !== 'gone' && !(await stopGroup(Number(run.PID), [run.PORT, run.INSPECTOR_PORT]))) {
-      console.log(`ng 停止: グループ ${run.PID} かポート ${run.PORT}・${run.INSPECTOR_PORT} が残る`);
+      console.log(`ng 停止: グループ ${run.PID} かポート ${run.PORT}・${run.INSPECTOR_PORT} が残る。ps -ww -g ${run.PID} と lsof -nP -iTCP:${run.PORT} -sTCP:LISTEN で残ったものを確かめる`);
       return 1;
     }
     await clean(p);
@@ -652,12 +671,27 @@ const COMMANDS = {
   },
 };
 
+const help = () =>
+  [
+    USAGE,
+    '',
+    'サブコマンド(終了コードは 0: 成功、1: 失敗、2: 呼び方の誤り):',
+    ...Object.entries(COMMAND_HELP).map(([command, text]) => `  ${command.padEnd(8)}${text}`),
+    '',
+    'browser の操作(<ファイル> は証拠のディレクトリ evidence/ からの相対パス):',
+    ...Object.entries(ACTIONS).map(([action, { params, help: text }]) => `  ${[action, ...params].join(' ')}\n      ${text}`),
+  ].join('\n');
+
 const [name, id, ...args] = process.argv.slice(2);
+if (name === '--help' || name === '-h') {
+  console.log(help());
+  process.exit(0);
+}
 if (!Object.hasOwn(COMMANDS, name) || !validId(id)) {
   console.error(USAGE);
   process.exit(2);
 }
-process.exitCode = await COMMANDS[name](paths(id), args).catch((e) => {
+process.exitCode = await COMMANDS[/** @type {keyof typeof COMMANDS} */ (name)](paths(id), args).catch((e) => {
   console.error(e instanceof Error ? e.message : e);
   return 1;
 });
