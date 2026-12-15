@@ -72,6 +72,9 @@ for (const [name, link] of [
   ['http', 'http://zenn.dev/mosida/articles/a'],
   ['別ホスト', 'https://evil.example/mosida/articles/a'],
   ['別のパスの形', 'https://zenn.dev/mosida/books/a'],
+  ['クエリ付き', 'https://zenn.dev/mosida/articles/a?ref=feed'],
+  ['フラグメント付き', 'https://zenn.dev/mosida/articles/a#top'],
+  ['ポート付き', 'https://zenn.dev:8443/mosida/articles/a'],
   ['javascript:', 'javascript:alert(1)'],
 ]) {
   test(`link が ${name} なら一覧全体を失敗にする`, async () => {

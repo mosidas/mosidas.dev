@@ -254,6 +254,31 @@ test('本番で contents が 500 なら fetch-zenn と build を実行せず、I
   assert.ok(calls[1].body.body.includes('error.type: github_status_500'));
 });
 
+const issues = () => calls.filter((c) => c.url.endsWith('/issues'));
+
+test('本番でスナップショットのコミットが 422 なら build を実行せず、Issue を作って失敗する', async () => {
+  respond = github({ status: { 'PATCH /git/refs/heads/content-snapshot': 422 } });
+  const { ran, run } = okRun();
+  assert.equal(await main(PROD, run), 1);
+  assert.equal(ran.length, 2);
+  assert.ok(ran[1][0].endsWith('fetch-zenn.mjs'));
+  assert.equal(issues().length, 1);
+  assert.equal(issues()[0].body.title, 'ビルドに失敗した(snapshot)');
+  assert.ok(issues()[0].body.body.includes('error.type: github_status_422'));
+});
+
+test('本番で astro build が終了コード 1 で終わったら、Issue を作って失敗する', async () => {
+  respond = github();
+  /** @type {string[][]} */
+  const ran = [];
+  const run = (args) => (ran.push(args), { status: args.at(-1) === 'build' ? 1 : 0, signal: null, stderr: '', error: undefined });
+  assert.equal(await main(PROD, run), 1);
+  assert.equal(ran.length, 3);
+  assert.equal(issues().length, 1);
+  assert.equal(issues()[0].body.title, 'ビルドに失敗した(build)');
+  assert.ok(issues()[0].body.body.includes('error.type: exit_code_1'));
+});
+
 test('fetch-zenn が終了コード 1 で終わったら build を実行せず失敗する', async () => {
   /** @type {string[][]} */
   const ran = [];

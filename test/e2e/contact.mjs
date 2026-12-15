@@ -89,19 +89,27 @@ export const contact = (instance) => {
   });
 
   // 項目が空だと、ブラウザーが required の検査で送信を止める。Worker は前後の空白を除いてから検査するので、空白 1 文字を入力する
-  test('contact-invalid: 名前と本文が空白だけなら、誤った入力欄に aria-invalid を付ける', async () => {
+  test('contact-invalid: 名前と本文が空白だけなら、誤った入力欄に aria-invalid を付け、入力を残し、トークンを取り直す', async () => {
     const inst = instance();
+    const input = { ...VALID, name: ' ', message: ' ' };
     browser(
       inst,
       step.open('/contact/'),
-      ...fillForm({ ...VALID, name: ' ', message: ' ' }),
+      ...fillForm(input),
       step.click(SUBMIT),
       step.until(shown('invalid')),
+      // テスト用のサイトキーのトークンは毎回同じ文字列なので、取り直しは値の違いでは見分けられない。
+      // ページは通知を出す前にトークンを捨て、Turnstile は次のトークンを 1 秒以上あけて入れる。捨てたことを通知の直後に、入り直したことを最後に確かめる
+      step.until(`!${TOKEN}`),
       step.until(
         'document.querySelector("#name").getAttribute("aria-invalid") === "true" && document.querySelector("#message").getAttribute("aria-invalid") === "true" && !document.querySelector("#email").hasAttribute("aria-invalid")',
       ),
+      step.until(
+        `document.querySelector("#name").value === ${JSON.stringify(input.name)} && document.querySelector("#email").value === ${JSON.stringify(input.email)} && document.querySelector("#message").value === ${JSON.stringify(input.message)}`,
+      ),
       step.text('[data-result=invalid]', 'contact/invalid.txt'),
       step.shot('contact/invalid.png'),
+      step.until(TOKEN),
     );
     assert.deepEqual(lines(inst, 'contact/invalid.txt'), [
       '送信できませんでした',
