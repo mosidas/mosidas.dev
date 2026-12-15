@@ -32,7 +32,7 @@ Pages Functions では Cron Triggers を持てず、定期実行には別の Wor
 ## 3. 配信の確認
 
 1. 制作物の一覧 `https://mosidas-dev.<subdomain>.workers.dev/works/` を HTTPS で開き、制作物が `src/data/projects.ts` と同じ件数だけ表示されることを確かめる。
-2. `curl -sI <URL>` を実行し、`public/_headers` で指定した 3 つのヘッダー(`Content-Security-Policy`・`X-Content-Type-Options`・`Referrer-Policy`)が応答に含まれることを確かめる。
+2. `curl -sI <URL>` を実行し、`public/_headers` で指定したヘッダーが応答に含まれることを確かめる。
 
 `<subdomain>` には、Cloudflare のアカウントに割り当てられた workers.dev のサブドメインが入る。
 
@@ -58,13 +58,11 @@ Workers Builds のビルド開始時刻は取得できなかった。ビルド�
 
 ### 5.1 方式
 
+仕組みは `wrangler.jsonc`・`src/worker.ts` と `test/worker.test.mjs` が持つ。本節には、コードから読み取れない理由と外部の設定だけを書く。
+
 Cloudflare Registrar で mosidas.dev を取得した。
 ゾーンは 2026-10-12 06:36:53 UTC に作成され、Free プランで、DNS レコードは無かった。
-このゾーンに、Worker のカスタムドメインを設定した。設定は `wrangler.jsonc` の `routes: [{ pattern: "mosidas.dev", custom_domain: true }]` である。
-DNS レコードと証明書は Cloudflare が自動で作る。
-http と workers.dev からの要求は、`src/worker.ts` の `fetch` ハンドラーが `https://mosidas.dev` へ 301 で転送する。パスとクエリは保持する。
-それ以外の要求には、`env.ASSETS.fetch` で静的アセットを返す。
-workers.dev の要求もアセットより先に Worker を通すため、`run_worker_first: true` にした。
+Worker のカスタムドメイン(`wrangler.jsonc` の `routes`)の DNS レコードと証明書は Cloudflare が自動で作る。
 
 ### 5.2 手順
 
@@ -104,21 +102,14 @@ Workers Builds のデプロイ完了は 07:49:53 UTC である(`npx wrangler dep
 
 ### 6.1 方式
 
-`npm run build` は `node scripts/build.mjs` を実行し、最初に `scripts/fetch-news.mjs` を呼ぶ(8.1 を参照)。
-ビルド前スクリプト `scripts/fetch-news.mjs` が、microCMS の API `news` からお知らせを取得する。
-取得は `orders=-publishedAt&limit=10` で、`publishedAt` の降順に 10 件である。取得する項目は `id`・`title`・`body`・`publishedAt` である。
-本文は sanitize-html で許可リスト方式にサニタイズする。許可リストに無いタグと属性は除き、`h1`〜`h3` は `h4` に置き換え、`a` には `target="_blank"`・`rel="noopener noreferrer"` を固定値で付ける。
-本文の画像のうち、`https://images.microcms-assets.io/` のものはビルド時に取得する。
-取得した画像は `public/news/images/<URL の sha256 の先頭 16 桁>.<拡張子>` に保存し、`src` をサイト内のパスに書き換える。
-そのため画像は microCMS でなく Cloudflare から配信される。
-それ以外のホストの画像は本文から除く。
-取得結果は `src/data/news.json` に書き、トップページ(`src/pages/index.astro`)はそれを読む。
+仕組みは `package.json`・`scripts/build.mjs`・`scripts/fetch-news.mjs`・`src/pages/index.astro` と `test/build-script.test.mjs`・`test/news.test.mjs`・`test/build.test.mjs` が持つ。
 
-認証情報の有無と取得の成否で、ビルドの挙動は次のとおり分かれる。
+お知らせの本文の画像は、`scripts/fetch-news.mjs` がビルド時に取得してサイト内に保存するため、microCMS でなく Cloudflare から配信される。
+
+ビルドが失敗する条件と、そのときの配信は次のとおりである。認証情報が無いローカルと GitHub Actions での挙動は、`test/news.test.mjs` が持つ。
 
 | 条件 | 挙動 |
 | :-- | :-- |
-| 認証情報(`MICROCMS_SERVICE_DOMAIN`・`MICROCMS_API_KEY`)が無く、`WORKERS_CI` も無い(ローカル・GitHub Actions) | 警告を出して取得を省き、リポジトリにあるスナップショットの `src/data/news.json` でビルドする |
 | `WORKERS_CI` があり、認証情報が無い | `missing_credentials` を出力して終了コード 1 で終わり、ビルドが失敗する。前回の配信が続く |
 | 取得に失敗した | 失敗の種類を出力して終了コード 1 で終わり、ビルドが失敗する。前回の配信が続く |
 
@@ -172,91 +163,45 @@ microCMS の Hobby プランで、Deploy Hook の URL をカスタム通知の W
 
 ### 7.1 方式
 
-問い合わせ API は、`src/worker.ts` の `POST /api/contact` である。
-応答の形式は、要求の Accept ヘッダーで切り替える。
-Accept に `application/json` を含む要求には JSON を、それ以外の要求(form post)には HTML を返す。
-Accept の値は形式の判定にだけ使い、応答に書き戻さない。
-処理は次の順に行う。
+仕組みは `src/worker.ts`・`src/pages/contact/index.astro`・`src/contact-messages.ts`・`wrangler.jsonc`・`astro.config.mjs` と `test/worker.test.mjs`・`test/build.test.mjs`・`test/e2e/contact.mjs` が持つ。
 
-1. POST 以外の要求を 405 で拒否する。
-2. Origin を検査し、不一致を 403(`rejected`)で拒否する。
-3. 設定に不備があれば 503(`failed`)を返す。
-4. レート制限を超えた要求を 429(`limited`)で拒否する。
-5. 本文の形式を検査する。Content-Type が `application/x-www-form-urlencoded` でなければ 400(`rejected`)、要求の本文が 66,662 文字を超えれば 413(`rejected`)を返す。
-6. 項目を検証し、不備を 400(`invalid`)で拒否する。
-7. Turnstile のトークンが無いか 2,048 文字を超えれば 403(`rejected`)で拒否する。
-8. siteverify が不合格なら 403(`rejected`)、siteverify の呼び出しが失敗すれば 503(`failed`)を返す。
-9. メールを送信する。送信に失敗したら 502(`failed`)を返す。成功したら、JSON の要求には 200 と `{"result":"sent"}` を返し、それ以外の要求は 303 で `/contact/sent/?submitted=1` へ移す。
+問い合わせ API(`src/worker.ts` の `POST /api/contact`)では、要求の Accept の値は応答の形式の判定にだけ使い、応答に書き戻さない。
 
-本文の長さ(5. の検査)は、URL エンコード後の文字数で数える。
-上限の 66,662 は「各項目の検証の上限の和 × 9 + キー名と区切りの 44 文字」で求める。
-検証の上限は名前 100、メールアドレス 254、本文 5,000、トークン 2,048 で、単位は UTF-16 の code unit である。
-9 は、3 バイトの文字 1 つをパーセントエンコードした後の長さである。
+要求の本文の上限(`src/worker.ts` の `MAX_BODY`)の係数 9 は、3 バイトの文字 1 つをパーセントエンコードした後の長さである。
 フォームから送れる入力は、この上限に届かない(PR #30、TASK-078)。
 
-失敗の状態コードは、応答の形式によらず同じである。
-405 を除き、JSON の要求には `{ "result": <結果名>, "fields"?: [...] }` を返す。
-それ以外の要求には、結果ページ(`/contact/{invalid,rejected,limited,failed}/`)の HTML をその状態コードで返す。
-`invalid` のときは、不備のある項目(`name`・`email`・`message`)を、JSON では `fields` に入れ、結果ページでは項目の名前(名前・メールアドレス・本文)として本文に差し込む。
-利用者の入力は応答に書き戻さない。
-差し込むのは固定の項目名だけである。
-405 は `/405/` のエラーページを `Allow: POST` 付きで返す。
-405 の応答は、Accept によらず HTML である。
+結果ページを直接開いたときの `/contact/` への転送の目的は、未置換の `%MISSING%` を見せないことと、送信していない人が送信完了と誤認するのを防ぐことである。
 
-結果ページ(`/contact/{sent,invalid,rejected,limited,failed}/`)を直接開くと、Worker が 303 で `/contact/` へ移す。
-末尾に `index.html` を付けた URL も同じである。
-例外はクエリに `submitted` を持つ `/contact/sent/` だけで、この URL には静的アセットをそのまま返す。
-転送の目的は、未置換の `%MISSING%` を見せないことと、送信していない人が送信完了と誤認するのを防ぐことである。
-失敗の応答の結果ページは、Worker がアセットから直接読み出すため、この転送を通らない。
-
-入力画面(`src/pages/contact/index.astro`)の script は、`Accept: application/json` を付けて `fetch` で `/api/contact` へ送信し、結果を同じ画面のフォームの上に表示する。
-成功したらフォームを隠し、送信完了の案内を表示する。
-失敗したら入力を残し、`fields` の項目に `aria-invalid` を付け、Turnstile を取り直す。
+入力画面(`src/pages/contact/index.astro`)の script は、送信に成功したらフォームを隠し、送信完了の案内を表示する。
 Turnstile のトークンが無いときは送信せず、`rejected` の案内を表示する。
 応答の `result` と `fields` は、許可リストで確かめてから表示に使う。
 `fetch` の例外、30 秒の時間切れ、JSON でない応答は、`failed` として表示する。
 script が動かないときは、form post で送信し、結果ページへ移る。
 ただし Turnstile も JavaScript を要するため、JavaScript が無効のブラウザーからは送信できない。
-入力画面は `<noscript>` でその旨を案内する。
-結果の案内の文言は `src/contact-messages.ts` にまとめ、敬体で書く。
 
 `public/_headers` の CSP は、`script-src` と `connect-src` に `'self'` を含む(PR #28)。
 `/_astro/*.js` の読み込みには `script-src 'self'` が、`fetch` での送信には `connect-src 'self'` が必要になる。
-Astro は小さい script をインラインで出力するが、CSP はインラインの script を許さない。
-そのため `astro.config.mjs` の `vite.build.assetsInlineLimit: 0` で、script を外部ファイルに出す。
+Astro は小さい script をインラインで出力するが、CSP はインラインの script を許さない(対処は `astro.config.mjs` の `vite.build.assetsInlineLimit`)。
 
-問い合わせ 1 件ごとに、Workers Logs へ 1 行のログ(`msg` は `問い合わせを処理した`)を出す。
-処理の途中で例外が発生したとき(結果ページの読み出しの失敗など)は、この行は出ない。
-このときは Worker の fetch が例外を捕捉して 500 のページを返し、`msg` が `要求の処理中に例外が発生した` の error ログを出す(10.4)。
-処理の結果は `app.contact.outcome`(`bad_origin`・`turnstile_missing`・`sent` など、結果名より細かい分類)に入る。
-`app.contact.response_format` には、Accept から選んだ形式(`json` または `html`)が入る。
-405 の応答は Accept によらず HTML だが、Accept に `application/json` を含む要求では `json` が記録される。
-相関 ID の `app.request.id`(`cf-ray` の値。無ければ UUID)はログにだけ載せ、利用者には表示しない。
 結果ページの直接表示の転送は、ログに出さない(`src/worker.ts` の shortcut のコメント)。
 
-メール送信には、Cloudflare Email Routing の `send_email` バインディングを使う。設定は `wrangler.jsonc` の `send_email: [{ name: "EMAIL" }]` である。
-送信先は、Email Routing で検証済みの宛先(Destination addresses)に限られる。
+`send_email` バインディング(`wrangler.jsonc`)で送るメールの送信先は、Email Routing で検証済みの宛先(Destination addresses)に限られる。
 検証済みの宛先への送信は、全プランで無料である。
 送信元は自ドメインのアドレス(`contact@mosidas.dev`)に限る。
-Reply-To には、送信者が入力したアドレスを入れる。
 Email Routing を有効にすると、MX と SPF の DNS レコードがゾーンに自動で追加される。
 
 Resend は外部のアカウントが増えるため見送った。
 MailChannels は Workers 向けの無料提供が終わったため見送った。
 
-ボット対策には Turnstile を使う。Widget mode は Managed である。
+Turnstile の Widget mode は Managed である。
 サイトキーはビルド変数 `PUBLIC_TURNSTILE_SITE_KEY`、シークレットキーは Worker のシークレット `TURNSTILE_SECRET_KEY` に登録する。
 
 レート制限は、IP ごとの Durable Object で数える(PR #9、コミット `e9ef8e6`)。
 Durable Object は SQLite バックエンドで、Free プランで利用できる。
-同一 IP からの受付は 60 秒に 3 回までとし、4 回目以降は 429(`limited`)を返す。
-Durable Object の呼び出しが失敗したときは、503 で拒否する(fail closed)。
 この方式にした経緯は 7.4 に書く。
 
 問い合わせの内容は Cloudflare 側に保存しない。
-Durable Object には受付の時刻だけを保存する。
-受付のたびに、最後の受付の 60 秒後に alarm を張る。
-alarm は、60 秒の窓より古い時刻だけを捨てる。
+Durable Object の alarm は、レート制限の 60 秒の窓より古い受付の時刻だけを捨てる。
 残りがあれば最古の時刻の 60 秒後に alarm を張り直し、残りが無ければ保存した時刻を削除する(コミット `d849147`)。
 
 ### 7.2 手順
@@ -423,50 +368,24 @@ curl -s --rate 15/m -H 'Origin: https://mosidas.dev' -H 'Content-Type: applicati
 
 ### 8.1 方式
 
+仕組みは `package.json`・`wrangler.jsonc`・`src/worker.ts`・`scripts/build.mjs`・`scripts/fetch-zenn.mjs` と `test/worker.test.mjs`・`test/build-script.test.mjs`・`test/zenn.test.mjs` が持つ。
+
 構成は Cloudflare だけで完結する(コミット `7dbeb0b`・`2fd261b`)。
-`wrangler.jsonc` の `triggers.crons` に `0 21 * * *`(UTC 21:00、JST 6:00)を設定した。
-Cron Triggers は `src/worker.ts` の `scheduled` を起動する。
-`scheduled` は、Worker のシークレット `DEPLOY_HOOK_URL` に POST する。値は Workers Builds の Deploy Hook(`main`)の URL である。
-URL が `https://api.cloudflare.com/client/v4/workers/builds/deploy_hooks/` で始まらなければ、呼ばずに失敗させる。
-一時的な失敗(429・5xx・`fetch` の例外)のときだけ、10 秒の間隔をあけて最大 3 回まで試す(コミット `a219f30`)。
-3xx は失敗として扱い、再試行しない。
+Worker のシークレット `DEPLOY_HOOK_URL` の値は、Workers Builds の Deploy Hook(`main`)の URL である。
 
-ビルドコマンド `npm run build` は、`node scripts/build.mjs` を実行する。
-`scripts/build.mjs` は、次の順に処理する。
-
-1. `scripts/fetch-news.mjs` でお知らせを取得する。
-2. 本番のビルドでは、`content-snapshot` の `src/data/zenn.json` を checkout の同じパスに復元する(9.1 を参照)。
-3. `scripts/fetch-zenn.mjs` で Zenn の記事の一覧を取得する。
-4. 本番のビルドでは、取得したコンテンツをスナップショットとしてコミットする。
-5. `astro build` を実行する。
-
-スナップショットのコミット先は、同じリポジトリの orphan ブランチ `content-snapshot` である。
-tree は `src/data/news.json`・`src/data/zenn.json`・`public/news/images/*` だけを持つ。
-コミットには GitHub REST API(Git Data)を使う。
-tree の sha が前回のコミットと同じなら、コミットしない。
-
-コミット先を `main` にしない理由は 2 つある。
+スナップショットのコミット先(`content-snapshot` ブランチ)を `main` にしない理由は 2 つある。
 
 - `main` のルールセットは PR を必須にしており、直接のコミットを拒む。
 - 本番のビルド(`WORKERS_CI_BRANCH` が `main`)は、`main` への push と Deploy Hook でだけ走る。`content-snapshot` への push で走るのは非 production のビルドであり、`build.mjs` はスナップショットをコミットしない。そのため、コミットが次のコミットを起動して繰り返すことは構造上起きない。Workers Builds には `[skip ci]` の文書が無い。
 
-コミットと Issue の作成は、`WORKERS_CI` があり、`WORKERS_CI_BRANCH` が `main` のときだけ行う。
-トークンはビルドのシークレット `SNAPSHOT_GITHUB_TOKEN` である。
-fine-grained PAT で、対象は mosidas/mosidas.dev だけ、権限は Contents と Issues の Read and write、有効期限を設ける。
+ビルドのシークレット `SNAPSHOT_GITHUB_TOKEN` は fine-grained PAT で、対象は mosidas/mosidas.dev だけ、権限は Contents と Issues の Read and write、有効期限を設ける。
 トークンの値は、PRD・docs・Issue の本文に書かない。
 
-失敗の検知は次のとおりである。
+失敗の検知のうち、コードが持たないものは次のとおりである。
 
 | 失敗 | 検知 |
 | :-- | :-- |
-| fetch-news の失敗 | `build.mjs` が Issue「ビルドに失敗した(fetch)」を作る |
-| `src/data/zenn.json` の復元の失敗 | ビルドを失敗させて配信しない。`build.mjs` が Issue「ビルドに失敗した(restore)」を作る |
-| Zenn の記事の一覧の取得の失敗 | ビルドは続く。`fetch-zenn.mjs` が error ログを 1 行出す。Issue は作らない(9.1 を参照) |
-| スナップショットのコミットの失敗 | ビルドを失敗させて配信しない。`build.mjs` が Issue「ビルドに失敗した(snapshot)」を作る |
-| `astro build` の失敗 | `build.mjs` が Issue「ビルドに失敗した(build)」を作る |
-| `SNAPSHOT_GITHUB_TOKEN` が未登録 | `missing_credentials` でビルドが失敗する。Issue は作れない |
 | clone・`npm ci`・`wrangler deploy` の失敗、時間切れ | 検知しない |
-| Cron Triggers から Deploy Hook の呼び出しの失敗 | `scheduled` の error ログと Cron Events に残る。ログには試行回数 `app.build.attempts` が出る |
 
 見送った案と理由は次のとおりである。
 
@@ -522,41 +441,29 @@ Worker の Logs はダッシュボードで読んだ。wrangler の OAuth トー
 
 | 資料の記述 | 本節の実装 |
 | :-- | :-- |
-| 構成図の「1 日 1 回の Cron Triggers でビルド」 | 8.1 の Cron Triggers と Deploy Hook |
-| 「バックアップと復元」の「ビルドのたびにコンテンツと画像も GitHub に保存する」 | 8.1 の `content-snapshot` へのコミットと、8.4 の復元の手順 |
-| 「障害時の動作」の「保守の担当者へ通知が届く」 | 8.1 の失敗時の Issue |
+| 構成図の「1 日 1 回の Cron Triggers でビルド」 | Cron Triggers(`wrangler.jsonc` の `triggers.crons`)と、`src/worker.ts` の `scheduled` が呼ぶ Deploy Hook |
+| 「バックアップと復元」の「ビルドのたびにコンテンツと画像も GitHub に保存する」 | `scripts/build.mjs` の `content-snapshot` へのコミットと、8.4 の復元の手順 |
+| 「障害時の動作」の「保守の担当者へ通知が届く」 | `scripts/build.mjs` が失敗時に作る Issue |
 | Cloudflare の費用の「Cron Triggers 2 件(ビルドの起動・アクセストークンの更新)」 | 本節で使うのはビルドの起動の 1 件である |
 
 ## 9. Zenn の記事の一覧
 
 ### 9.1 方式
 
-ビルド前スクリプト `scripts/fetch-zenn.mjs` が、Zenn のフィードから記事の一覧を取得する(コミット `0300008`・`93e206a`・`f8fde8d`)。
-フィードの URL の既定値は `https://zenn.dev/mosida/feed` である。Zenn のユーザー名は `mosida` で、GitHub の `mosidas` と異なる。
-環境変数 `ZENN_FEED_URL` があれば、その URL から取得する。URL は `https:` に限る。
-フィードは RSS 2.0 である。依存を追加せず、正規表現で `item` ごとの `title`・`link`・`pubDate` を取り出す。
-`link` は許可リストで検証する。許可するのは `https://zenn.dev/<ユーザー名>/articles/<スラッグ>` の形だけで、クエリ・フラグメント・ポートを持つ URL は除く。
-検証を通った記事を `pubDate` の降順に並べ、最新の 10 件を `src/data/zenn.json` に書く。
-記事の一覧のページ(`/articles/`、`src/pages/articles/index.astro`)はそれを読み、題名を記事の URL へのリンクにして日付とともに表示する。
+仕組みは `scripts/fetch-zenn.mjs`・`scripts/build.mjs`・`src/pages/articles/index.astro` と `test/zenn.test.mjs`・`test/build-script.test.mjs`・`test/build.test.mjs`・`test/e2e/pages.mjs` が持つ。
 
-取得または検証に失敗したら、`fetch-zenn.mjs` は error ログを 1 行出し、`zenn.json` を書き換えずに終了コード 0 で終わる。
-`item` が 1 件でも検証に失敗したら、一覧全体を失敗として扱う。一部が欠けた一覧で前回の一覧を上書きしないためである。
+ビルド前スクリプト `scripts/fetch-zenn.mjs` が、Zenn のフィードから記事の一覧を取得する(コミット `0300008`・`93e206a`・`f8fde8d`)。
+Zenn のユーザー名は `mosida` で、GitHub の `mosidas` と異なる。
 
 `main` にある `src/data/zenn.json` は空の配列 `[]` である。
-そのまま取得に失敗すると、一覧が空のまま配信され、スナップショットの一覧も空に戻る。
-そのため、本番のビルドでは `build.mjs` が `fetch-zenn.mjs` の前に、`content-snapshot` の `src/data/zenn.json` を checkout の同じパスに復元する。
-復元には GitHub REST API(Contents)を使う。トークンは 8.1 の `SNAPSHOT_GITHUB_TOKEN` である。
+そのまま取得に失敗すると、一覧が空のまま配信され、スナップショットの一覧も空に戻る(`scripts/build.mjs` が取得の前にスナップショットから復元する理由)。
 
-条件ごとのビルドの挙動は次のとおりである。
+取得か復元に失敗したときの、本番のビルドの挙動は次のとおりである。ほかの条件の挙動は、`test/build-script.test.mjs` と `test/zenn.test.mjs` が持つ。
 
 | 条件 | 挙動 |
 | :-- | :-- |
-| 取得に成功した | 取得した一覧を `zenn.json` に書いてビルドする。本番では一覧をスナップショットにコミットする |
 | 取得に失敗し、復元に成功した(本番) | 復元した前回の一覧でビルドする。スナップショットの一覧は変わらない |
-| 取得に失敗し、スナップショットに `zenn.json` が無い(本番の初回) | checkout の `[]` でビルドし、記事の一覧のページ(`/articles/`)に「記事はまだない。」と表示する |
-| 取得に失敗した(ローカル・GitHub Actions) | 復元しない。checkout の `zenn.json` でビルドする |
-| 復元に失敗した(GitHub API の失敗、内容が JSON の配列でない、`SNAPSHOT_GITHUB_TOKEN` が未登録) | ビルドを失敗させて配信しない。前回の配信が続く。本番では Issue「ビルドに失敗した(restore)」を作る(8.1 を参照) |
-| `item` の検証に失敗した | 取得の失敗と同じく、前回の一覧でビルドする |
+| 復元に失敗した(GitHub API の失敗、内容が JSON の配列でない、`SNAPSHOT_GITHUB_TOKEN` が未登録) | ビルドを失敗させて配信しない。前回の配信が続く。本番では Issue「ビルドに失敗した(restore)」を作る |
 
 見送った案と理由は次のとおりである。
 
@@ -597,42 +504,30 @@ AC3 で出た error 行は次のとおりである。
 
 ### 9.4 注意点
 
-- フィードに記事以外の URL(本・スクラップ)が混ざると、`link` の検証に失敗し、一覧全体が失敗として扱われる。一覧は前回のまま更新されない。
-- `content-snapshot` に `zenn.json` が無い初回のビルドで取得に失敗すると、checkout の `[]` で進み、一覧は空になる。
-- GitHub REST API(Contents)は、1MB を超えるファイルの内容を返さない。`zenn.json` は最大 10 件のため、この上限に達しない。
+- `scripts/build.mjs` が復元に使う GitHub REST API(Contents)は、1MB を超えるファイルの内容を返さない。`zenn.json` は最大 10 件のため、この上限に達しない。
 - Zenn のユーザー名を変えたときは、`scripts/fetch-zenn.mjs` の既定の URL を直す。
 
 ## 10. アクセス解析(Cloudflare Web Analytics)
 
 ### 10.1 方式
 
-アクセス解析には Cloudflare Web Analytics を使う。
-計測のスクリプト(beacon)は、手動のスニペットとして `src/layouts/Base.astro` で全ページに入れる(コミット `e925ce8`・`3e23d1f`)。
+仕組みは `src/layouts/Base.astro`・`src/analytics.ts`・`public/_headers`・`scripts/build.mjs` と `test/build.test.mjs`・`test/build-script.test.mjs` が持つ。
+
+Cloudflare Web Analytics の計測のスクリプト(beacon)は、手動のスニペットとして `src/layouts/Base.astro` で全ページに入れる(コミット `e925ce8`・`3e23d1f`)。
 ダッシュボードの自動セットアップ(JS の自動注入)は見送った。
 自動注入が Worker(`run_worker_first`)の応答に反映されるかを確かめられず、入ったかをリポジトリのテストで確かめられないためである。
 手動のスニペットなら、beacon の有無を `dist` のテストで確かめられ、Cloudflare 側の設定に左右されない。
 
-beacon の token は、ビルド変数 `PUBLIC_WEB_ANALYTICS_TOKEN` から読む。
-未設定のときの動作は次のとおりである。
+ビルド変数 `PUBLIC_WEB_ANALYTICS_TOKEN` が未設定のときの、Workers Builds での動作は次のとおりである。ローカルでの動作は、`test/build.test.mjs` が持つ。
 
 | ビルドの環境 | 未設定のときの動作 |
 | :-- | :-- |
-| `WORKERS_CI` あり(Workers Builds) | 「PUBLIC_WEB_ANALYTICS_TOKEN が未設定」でビルドが失敗する。前回の配信が続く。`main` のビルドでは `build.mjs` が Issue「ビルドに失敗した(build)」を作る |
-| `WORKERS_CI` なし(ローカル) | warn のログを 1 行出し、beacon を出力しない |
-
-token は `src/analytics.ts` の `beaconToken` で `/^[\w-]{1,64}$/` に一致するかを検証し、一致しなければビルドを失敗させる。
-エラーのメッセージには token の値を出さない。
-
-CSP(`public/_headers`)には次の 2 つを追加した。
-
-- `script-src` に `https://static.cloudflareinsights.com`(beacon の読み込み元)
-- `connect-src` に `https://cloudflareinsights.com`(計測の送信先)
+| `WORKERS_CI` あり(Workers Builds) | 「PUBLIC_WEB_ANALYTICS_TOKEN が未設定」でビルドが失敗する。前回の配信が続く |
 
 Web Analytics は Cookie を使わない。
 公式の説明は "does not use any client-side state, such as cookies or localStorage" である。
 
 プライバシーポリシーのページ `/privacy/` を追加し、Turnstile と Web Analytics の利用を記載した(コミット `8c78407`)。
-全ページのフッターから `/privacy/` へリンクする。
 
 見送った案と理由は次のとおりである。
 
@@ -673,14 +568,14 @@ Web Analytics は Cookie を使わない。
 | 手順 | 実際 |
 | :-- | :-- |
 | 1. サイトを追加する | サイト `mosidas.dev` は、自動注入(EU 除外)で既に存在した。「Enable with JS Snippet installation」に切り替えて自動注入を止め、表示された token を 2. で登録した |
-| 2. と 3. の順序 | 3.(PR #15 のマージ、01:2x UTC、マージコミット `6eff776`)を 2. より先に行った。`main` のビルドは「PUBLIC_WEB_ANALYTICS_TOKEN が未設定」で失敗し、`build.mjs` が 01:30:03 UTC に Issue #16「ビルドに失敗した(build)」を作った。ビルドの失敗は 01:30:08 UTC に確定し、前回の配信が続いた。10.1 の表の「`WORKERS_CI` あり」の動作のとおりである。token の登録と PR #14(マージコミット `1c8aaeb`)のマージの後、`main` のビルドは 01:59:33 UTC に成功した。Issue #16 は閉じた |
+| 2. と 3. の順序 | 3.(PR #15 のマージ、01:2x UTC、マージコミット `6eff776`)を 2. より先に行った。`main` のビルドは「PUBLIC_WEB_ANALYTICS_TOKEN が未設定」で失敗し、`build.mjs` が 01:30:03 UTC に Issue #16「ビルドに失敗した(build)」を作った。ビルドの失敗は 01:30:08 UTC に確定し、前回の配信が続いた。ビルドの失敗と配信の継続は、10.1 の表の「`WORKERS_CI` あり」の動作のとおりである。token の登録と PR #14(マージコミット `1c8aaeb`)のマージの後、`main` のビルドは 01:59:33 UTC に成功した。Issue #16 は閉じた |
 
 ### 10.4 注意点
 
 - JS を実行しないクライアントとボットは数えない。
-- 4xx の件数と、workers.dev からの転送の件数は出ない。Worker の fetch の例外は捕捉して 500 のページを返し、Workers Logs に `msg: 要求の処理中に例外が発生した` の error ログを 1 行残す。例外の件数はこのログで見る。
+- 4xx の件数と、workers.dev からの転送の件数は出ない。Worker の fetch の例外の件数は、Workers Logs の error ログ(`msg` は `要求の処理中に例外が発生した`)で見る。
 - token はページの HTML に出る公開値で、シークレットではない。PRD に従い、ビルド変数に置く。
-- token をシェルの環境変数で渡したとき(`PUBLIC_WEB_ANALYTICS_TOKEN=… npm test`)も `npm test` は通る。テストが token の有無で beacon の本数の期待値を切り替えるためである。`.env` に書くと、ビルドは beacon を入れるが `node --test` は `.env` を読まないため、期待値が 0 本になりテストが失敗する。
+- token を `.env` に書くと、ビルドは beacon を入れるが `node --test` は `.env` を読まないため、テストの beacon の本数の期待値が 0 本になりテストが失敗する。
 
 出典:
 
