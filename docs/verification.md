@@ -463,7 +463,7 @@ Zenn のユーザー名は `mosida` で、GitHub の `mosidas` と異なる。
 | 条件 | 挙動 |
 | :-- | :-- |
 | 取得に失敗し、復元に成功した(本番) | 復元した前回の一覧でビルドする。スナップショットの一覧は変わらない |
-| 復元に失敗した(GitHub API の失敗、内容が JSON の配列でない、`SNAPSHOT_GITHUB_TOKEN` が未登録) | ビルドを失敗させて配信しない。前回の配信が続く。本番では Issue「ビルドに失敗した(restore)」を作る |
+| 復元に失敗した(GitHub API の失敗、内容が JSON の配列でない、`SNAPSHOT_GITHUB_TOKEN` が未登録) | ビルドを失敗させて配信しない。前回の配信が続く。本番では Issue「ビルドに失敗した(restore)」を作る。`SNAPSHOT_GITHUB_TOKEN` が未登録のときは、Issue を作れない |
 
 見送った案と理由は次のとおりである。
 
