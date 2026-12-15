@@ -12,6 +12,9 @@ const offline = await fetch('https://challenges.cloudflare.com/turnstile/v0/api.
   () => 'challenges.cloudflare.com につながらない',
 );
 
+// CI では、実行できない環境を「飛ばして通った」ことにしない
+if (process.env.CI && (unsupported || offline)) throw new Error(`CI で E2E テストを実行できない: ${unsupported || offline}`);
+
 /**
  * @param {string} label
  * @param {(instance: () => import('./harness.mjs').Instance) => void} suites

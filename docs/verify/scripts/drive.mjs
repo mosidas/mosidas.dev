@@ -40,7 +40,7 @@ const paths = (id) => {
 const validId = (id) => id !== undefined && /^[A-Za-z0-9._-]+$/.test(id) && id !== '.' && id !== '..';
 
 /**
- * run.env は手引きが `. run.env` でシェルに読み込むので、値を単引用符で囲み、値の中の単引用符を '\'' にして書く。
+ * run.env は `. run.env` でシェルに読み込めるように、値を単引用符で囲み、値の中の単引用符を '\'' にして書く。
  * @param {Run} run
  */
 const formatRun = (run) => Object.entries(run).map(([k, v]) => `${k}='${v.replaceAll("'", "'\\''")}'\n`).join('');
