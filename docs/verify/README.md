@@ -1,10 +1,10 @@
 # mosidas.devのE2Eテスト
 
-`npm run test:e2e` は、ローカルのWorker(`src/worker.ts`)を起動し、headless ChromeとHTTPの要求で、利用者と同じ経路から端末・ページの移動・問い合わせを確認する。`src/` の画面・端末・問い合わせを変えたときに実行する。
+`npm run test:e2e` は、ローカルのWorker(`src/worker.ts`)を起動し、headless ChromeとHTTPの要求で、利用者と同じ経路から端末・ページの移動・問い合わせを確認する。`src/` の画面・端末・問い合わせを変えたときに実行する。CIでは、`e2e` のジョブがPRとmainへのpushのたびに実行する。
 
 - テストは `test/e2e/` に保存している。確認する振る舞いは、テストの名前が示す。
 - 起動・操作・後始末は `docs/verify/scripts/drive.mjs` が行う。呼び方は `docs/verify/scripts/drive.mjs --help` が出す。
-- macOSと `/Applications/Google Chrome.app` が必要になる。満たさない環境と、ネットワークにつながらない環境では、テストは理由を付けてskippedになる。
+- macOSと `/Applications/Google Chrome.app` が必要になる。満たさない環境と、ネットワークにつながらない環境では、テストは理由を付けてskippedになる。CIでは、skippedにせずに失敗にする。
 
 本書には、テストが判定しないことと、テストでは決められない判断だけを書く。
 
