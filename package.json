@@ -22,7 +22,7 @@
     "@astrojs/check": "^0.9.12",
     "@types/sanitize-html": "^2.16.2",
     "husky": "^9.1.7",
-    "typescript": "^6.0.3",
+    "typescript": "^7.1.2",
     "wrangler": "^4.173.1"
   }
 }
