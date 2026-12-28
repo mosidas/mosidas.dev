@@ -15,7 +15,7 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "astro": "^7.5.2",
+    "astro": "^7.5.3",
     "sanitize-html": "^2.19.0"
   },
   "devDependencies": {
